@@ -205,7 +205,13 @@ bool AppletConnection::openChannelToApplet(std::vector<uint8_t>& resp) {
 
 bool AppletConnection::transmit(std::vector<uint8_t>& CommandApdu , std::vector<uint8_t>& output){
     std::vector<uint8_t> cmd = CommandApdu;
-    cmd[0] |= mOpenChannel ;
+    if (mOpenChannel >= 0) {
+      cmd[0] |= mOpenChannel;
+    } else {
+      LOG(ERROR) << StringPrintf("%s: mOpenChannel is negative (%d)", __func__,
+                                 mOpenChannel);
+    }
+
     LOGD_OMAPI("Channel number: " << static_cast<int>(mOpenChannel));
 
     if (mSecureElement == nullptr) return false;

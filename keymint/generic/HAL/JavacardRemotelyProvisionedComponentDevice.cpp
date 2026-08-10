@@ -90,19 +90,20 @@ ScopedAStatus defaultHwInfo(RpcHardwareInfo* info) {
 }
 
 uint32_t coseKeyEncodedSize(const std::vector<MacedPublicKey>& keysToSign) {
-    uint32_t size = 0;
-    for (auto& macKey : keysToSign) {
-        auto [macedKeyItem, _, coseMacErrMsg] = cppbor::parse(macKey.macedKey);
-        if (!macedKeyItem || !macedKeyItem->asArray() ||
-            macedKeyItem->asArray()->size() != kCoseMac0EntryCount) {
-            LOG(ERROR) << "Invalid COSE_Mac0 structure";
-            return 0;
-        }
-        auto payload = macedKeyItem->asArray()->get(kCoseMac0Payload)->asBstr();
-        if (!payload) return 0;
-        size += payload->value().size();
+  uint64_t size = 0;
+  for (auto &macKey : keysToSign) {
+    auto [macedKeyItem, _, coseMacErrMsg] = cppbor::parse(macKey.macedKey);
+    if (!macedKeyItem || !macedKeyItem->asArray() ||
+        macedKeyItem->asArray()->size() != kCoseMac0EntryCount) {
+      LOG(ERROR) << "Invalid COSE_Mac0 structure";
+      return 0;
     }
-    return size;
+    auto payload = macedKeyItem->asArray()->get(kCoseMac0Payload)->asBstr();
+    if (!payload)
+      return 0;
+    size += payload->value().size();
+  }
+  return static_cast<uint32_t>(size & ::keymint::javacard::kShift32Mask);
 }
 
 }  // namespace
@@ -179,7 +180,8 @@ ScopedAStatus JavacardRemotelyProvisionedComponentDevice::beginSendData(
         LOG(ERROR) << "Error in decoding version in beginSendData.";
         return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
     }
-    *version = optVersion.value();
+    *version = static_cast<uint32_t>(optVersion.value() &
+                                     ::keymint::javacard::kShift32Mask);
     auto optCertType = cbor_.getTextStr(item, 3);
     if (!optCertType) {
         LOG(ERROR) << "Error in decoding cert type in beginSendData.";
@@ -224,51 +226,55 @@ ScopedAStatus JavacardRemotelyProvisionedComponentDevice::finishSendData(
 
     coseEncryptProtectedHeader = std::move(optCEncryptProtectedHeader.value());
     signature.insert(signature.end(), optSignature->begin(), optSignature->end());
-    version = std::move(optVersion.value());
-    respFlag = std::move(optRespFlag.value());
+    version = std::move(static_cast<uint32_t>(
+        optVersion.value() & ::keymint::javacard::kShift32Mask));
+    respFlag = std::move(static_cast<uint32_t>(
+        optRespFlag.value() & ::keymint::javacard::kShift32Mask));
     return ScopedAStatus::ok();
 }
 
 ScopedAStatus
 JavacardRemotelyProvisionedComponentDevice::getDiceCertChain(std::vector<uint8_t>& diceCertChain) {
-    uint32_t respFlag = 0;
-    do {
-        auto [item, err] = card_->sendRequest(Instruction::INS_GET_DICE_CERT_CHAIN_CMD);
-        if (err != KM_ERROR_OK) {
-            LOG(ERROR) << "Error in getDiceCertChain.";
-            return km_utils::kmError2ScopedAStatus(translateRkpErrorCode(err));
-        }
-        auto optDiceCertChain = cbor_.getByteArrayVec(item, 1);
-        auto optRespFlag = CborConverter::getUint64AtPos(item, 2);
-        if (!optDiceCertChain || !optRespFlag) {
-            LOG(ERROR) << "Error in decoding response in getDiceCertChain.";
-            return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
-        }
-        respFlag = optRespFlag.value();
-        diceCertChain.insert(diceCertChain.end(), optDiceCertChain->begin(),
-                             optDiceCertChain->end());
-    } while (respFlag != 0);
+  uint64_t respFlag = 0;
+  do {
+    auto [item, err] =
+        card_->sendRequest(Instruction::INS_GET_DICE_CERT_CHAIN_CMD);
+    if (err != KM_ERROR_OK) {
+      LOG(ERROR) << "Error in getDiceCertChain.";
+      return km_utils::kmError2ScopedAStatus(translateRkpErrorCode(err));
+    }
+    auto optDiceCertChain = cbor_.getByteArrayVec(item, 1);
+    auto optRespFlag = CborConverter::getUint64AtPos(item, 2);
+    if (!optDiceCertChain || !optRespFlag) {
+      LOG(ERROR) << "Error in decoding response in getDiceCertChain.";
+      return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
+    }
+    respFlag = optRespFlag.value();
+    diceCertChain.insert(diceCertChain.end(), optDiceCertChain->begin(),
+                         optDiceCertChain->end());
+  } while (respFlag != 0);
     return ScopedAStatus::ok();
 }
 
 ScopedAStatus
 JavacardRemotelyProvisionedComponentDevice::getUdsCertsChain(std::vector<uint8_t>& udsCertsChain) {
-    uint32_t respFlag = 0;
-    do {
-        auto [item, err] = card_->sendRequest(Instruction::INS_GET_UDS_CERTS_CMD);
-        if (err != KM_ERROR_OK) {
-            LOG(ERROR) << "Error in getUdsCertsChain.";
-            return km_utils::kmError2ScopedAStatus(translateRkpErrorCode(err));
-        }
-        auto optUdsCertData = cbor_.getByteArrayVec(item, 1);
-        auto optRespFlag = CborConverter::getUint64AtPos(item, 2);
-        if (!optUdsCertData || !optRespFlag) {
-            LOG(ERROR) << "Error in decoding og response in getUdsCertsChain.";
-            return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
-        }
-        respFlag = optRespFlag.value();
-        udsCertsChain.insert(udsCertsChain.end(), optUdsCertData->begin(), optUdsCertData->end());
-    } while (respFlag != 0);
+  uint64_t respFlag = 0;
+  do {
+    auto [item, err] = card_->sendRequest(Instruction::INS_GET_UDS_CERTS_CMD);
+    if (err != KM_ERROR_OK) {
+      LOG(ERROR) << "Error in getUdsCertsChain.";
+      return km_utils::kmError2ScopedAStatus(translateRkpErrorCode(err));
+    }
+    auto optUdsCertData = cbor_.getByteArrayVec(item, 1);
+    auto optRespFlag = CborConverter::getUint64AtPos(item, 2);
+    if (!optUdsCertData || !optRespFlag) {
+      LOG(ERROR) << "Error in decoding og response in getUdsCertsChain.";
+      return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
+    }
+    respFlag = optRespFlag.value();
+    udsCertsChain.insert(udsCertsChain.end(), optUdsCertData->begin(),
+                         optUdsCertData->end());
+  } while (respFlag != 0);
     return ScopedAStatus::ok();
 }
 
@@ -282,7 +288,7 @@ ScopedAStatus JavacardRemotelyProvisionedComponentDevice::generateCertificateReq
     const std::vector<MacedPublicKey>& keysToSign, const std::vector<uint8_t>& challenge,
     std::vector<uint8_t>* csr) {
     uint32_t version;
-    uint32_t csrPayloadSchemaVersion;
+    uint32_t csrPayloadSchemaVersion = 0;
     std::string certificateType;
     uint32_t respFlag;
     DeviceInfo deviceInfo;

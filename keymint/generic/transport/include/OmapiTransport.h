@@ -43,6 +43,7 @@
 #include <aidl/android/se/omapi/ISecureElementService.h>
 #include <aidl/android/se/omapi/ISecureElementSession.h>
 // #include <aidl/android/se/omapi/SecureElementErrorCode.h>
+#include <android-base/logging.h>
 #include <android/binder_manager.h>
 
 #include <map>
@@ -172,8 +173,15 @@ public:
 #ifdef INTERVAL_TIMER
     inline uint16_t getApduStatus(std::vector<uint8_t> &inputData) {
       // Last two bytes are the status SW0SW1
-      uint8_t SW0 = inputData.at(inputData.size() - 2);
-      uint8_t SW1 = inputData.at(inputData.size() - 1);
+      uint8_t SW0 = 0;
+      uint8_t SW1 = 0;
+      if (inputData.size() >= 2) {
+        SW0 = inputData.at(inputData.size() - 2);
+        SW1 = inputData.at(inputData.size() - 1);
+      } else {
+        LOG(ERROR) << __func__ << ": inputData too small (" << inputData.size()
+                   << ")";
+      }
       return (SW0 << 8 | SW1);
     }
 #endif

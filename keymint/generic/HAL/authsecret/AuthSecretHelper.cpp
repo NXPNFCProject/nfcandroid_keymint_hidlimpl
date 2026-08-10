@@ -47,7 +47,7 @@ bool AuthSecretHelper::constructApdu(Instruction ins,
       array.add(timeout);
     }
     std::vector<uint8_t> command = array.encode();
-    out.push_back(static_cast<uint8_t>(command.size()));
+    out.push_back(static_cast<uint8_t>(command.size() & 0xFFU));
     out.insert(out.end(), command.begin(), command.end());
   } break;
   case Instruction::INS_CLEAR_APPROVED_STATUS:
@@ -82,8 +82,9 @@ uint64_t AuthSecretHelper::extractTimeoutValue(std::vector<uint8_t> data) {
     std::vector<uint8_t> timeoutVector =
         dataArray->get(INDEX_TIMER_VAL)->asBstr()->value();
     if (timeoutVector.size() == TIMEOUT_VECTOR_SIZE) {
-      timeout = (((timeoutVector[0] << 8) | (timeoutVector[1])) * 60 * 60) +
-                ((timeoutVector[2] << 8) | timeoutVector[3]);
+      timeout =
+          ((((uint64_t)timeoutVector[0] << 8) | (timeoutVector[1])) * 60 * 60) +
+          (((uint64_t)timeoutVector[2] << 8) | timeoutVector[3]);
     }
   }
 
@@ -108,7 +109,7 @@ bool AuthSecretHelper::checkVerifyStatus(std::vector<uint8_t> resp) {
   /* Get Item 1 (status) in response CBOR apdu, if value is 0 (uint) status is
    * OK. */
   if ((dataArray->size() > 0) && (dataArray->get(INDEX_STATUS_VAL)->asUint())) {
-    uint64_t value = dataArray->get(INDEX_STATUS_VAL)->asUint()->value();
+    int64_t value = dataArray->get(INDEX_STATUS_VAL)->asUint()->value();
     if (!value) {
       status = true;
     }

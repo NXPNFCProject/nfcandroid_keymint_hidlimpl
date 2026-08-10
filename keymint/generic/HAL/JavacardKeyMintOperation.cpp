@@ -85,14 +85,15 @@ ScopedAStatus JavacardKeyMintOperation::update(const vector<uint8_t>& input,
     }
     if (!(bufferingMode_ == BufferingMode::EC_NO_DIGEST ||
           bufferingMode_ == BufferingMode::RSA_DECRYPT_OR_NO_DIGEST)) {
-        if (view.length > MAX_CHUNK_SIZE) {
-            err = updateInChunks(view, aToken, tToken, output);
-            if (err != KM_ERROR_OK) {
-                return km_utils::kmError2ScopedAStatus(err);
-            }
+      uint64_t chunkSize = view.length;
+      if (chunkSize > MAX_CHUNK_SIZE) {
+        err = updateInChunks(view, aToken, tToken, output);
+        if (err != KM_ERROR_OK) {
+          return km_utils::kmError2ScopedAStatus(err);
         }
-        vector<uint8_t> remaining = popNextChunk(view, view.length);
-        err = sendUpdate(remaining, aToken, tToken, *output);
+      }
+      vector<uint8_t> remaining = popNextChunk(view, chunkSize);
+      err = sendUpdate(remaining, aToken, tToken, *output);
     }
     return km_utils::kmError2ScopedAStatus(err);
 }
@@ -141,7 +142,7 @@ ScopedAStatus JavacardKeyMintOperation::abort() {
 
 void JavacardKeyMintOperation::blockAlign(DataView& view, uint16_t blockSize) {
     appendBufferedData(view);
-    uint16_t offset = getDataViewOffset(view, blockSize);
+    uint64_t offset = getDataViewOffset(view, blockSize);
     if (view.buffer.empty() && !view.data.empty()) {
         buffer_.insert(buffer_.end(), view.data.begin() + offset, view.data.end());
     } else if (view.data.empty() && !view.buffer.empty()) {
@@ -156,35 +157,40 @@ void JavacardKeyMintOperation::blockAlign(DataView& view, uint16_t blockSize) {
         }
     }
     // adjust the view length by removing the buffered data size from it.
-    view.length = view.length - buffer_.size();
+    if (view.length >= buffer_.size()) {
+      view.length = view.length - buffer_.size();
+    } else {
+      LOG(ERROR) << "blockAlign: view.length underflow (" << view.length
+                 << " - " << buffer_.size() << ")";
+    }
 }
 
 uint16_t JavacardKeyMintOperation::getDataViewOffset(const DataView& view, uint16_t blockSize) {
-    uint16_t offset = 0;
-    uint16_t remaining = 0;
-    switch (bufferingMode_) {
-    case BufferingMode::BUF_DES_DECRYPT_PKCS7_BLOCK_ALIGNED:
-    case BufferingMode::BUF_AES_DECRYPT_PKCS7_BLOCK_ALIGNED:
-        offset = ((view.length / blockSize)) * blockSize;
-        remaining = (view.length % blockSize);
-        if (offset >= blockSize && remaining == 0) {
-            offset -= blockSize;
-        }
-        break;
-    case BufferingMode::BUF_DES_ENCRYPT_PKCS7_BLOCK_ALIGNED:
-    case BufferingMode::BUF_AES_ENCRYPT_PKCS7_BLOCK_ALIGNED:
-    case BufferingMode::BUF_AES_BLOCK_ALIGNED:
-        offset = ((view.length / blockSize)) * blockSize;
-        break;
-    case BufferingMode::BUF_AES_GCM_DECRYPT_BLOCK_ALIGNED:
-        if (view.length > macLength_) {
-            offset = (view.length - macLength_);
-        }
-        break;
-    default:
-        break;
+  uint64_t offset = 0;
+  uint64_t remaining = 0;
+  switch (bufferingMode_) {
+  case BufferingMode::BUF_DES_DECRYPT_PKCS7_BLOCK_ALIGNED:
+  case BufferingMode::BUF_AES_DECRYPT_PKCS7_BLOCK_ALIGNED:
+    offset = ((view.length / blockSize)) * blockSize;
+    remaining = (view.length % blockSize);
+    if (offset >= blockSize && remaining == 0) {
+      offset -= blockSize;
     }
-    return offset;
+    break;
+  case BufferingMode::BUF_DES_ENCRYPT_PKCS7_BLOCK_ALIGNED:
+  case BufferingMode::BUF_AES_ENCRYPT_PKCS7_BLOCK_ALIGNED:
+  case BufferingMode::BUF_AES_BLOCK_ALIGNED:
+    offset = ((view.length / blockSize)) * blockSize;
+    break;
+  case BufferingMode::BUF_AES_GCM_DECRYPT_BLOCK_ALIGNED:
+    if (view.length > macLength_) {
+      offset = (view.length - macLength_);
+    }
+    break;
+  default:
+    break;
+  }
+  return static_cast<uint16_t>(offset & ::keymint::javacard::kShift16Mask);
 }
 
 keymaster_error_t JavacardKeyMintOperation::bufferData(DataView& view) {
@@ -245,24 +251,29 @@ keymaster_error_t JavacardKeyMintOperation::updateInChunks(DataView& view,
 }
 
 vector<uint8_t> JavacardKeyMintOperation::popNextChunk(DataView& view, uint32_t chunkSize) {
-    uint32_t start = view.start;
-    uint32_t end = start + ((view.length < chunkSize) ? view.length : chunkSize);
-    vector<uint8_t> chunk;
-    if (start < view.buffer.size()) {
-        if (end < view.buffer.size()) {
-            chunk.assign(view.buffer.begin() + start, view.buffer.begin() + end);
-        } else {
-            end = end - view.buffer.size();
-            chunk.assign(view.buffer.begin() + start, view.buffer.end());
-            chunk.insert(chunk.end(), view.data.begin(), view.data.begin() + end);
-        }
+  uint64_t start = view.start;
+  uint64_t end = start + ((view.length < chunkSize) ? view.length : chunkSize);
+  vector<uint8_t> chunk;
+  if (start < view.buffer.size()) {
+    if (end < view.buffer.size()) {
+      chunk.assign(view.buffer.begin() + start, view.buffer.begin() + end);
     } else {
-        start = start - view.buffer.size();
-        end = end - view.buffer.size();
-        chunk.assign(view.data.begin() + start, view.data.begin() + end);
+      end = end - view.buffer.size();
+      chunk.assign(view.buffer.begin() + start, view.buffer.end());
+      chunk.insert(chunk.end(), view.data.begin(), view.data.begin() + end);
     }
+  } else {
+    start = start - view.buffer.size();
+    end = end - view.buffer.size();
+    chunk.assign(view.data.begin() + start, view.data.begin() + end);
+  }
     view.start = view.start + chunk.size();
-    view.length = view.length - chunk.size();
+    if (view.length >= chunk.size()) {
+      view.length = view.length - chunk.size();
+    } else {
+      LOG(ERROR) << "popNextChunk: view.length underflow (" << view.length
+                 << " - " << chunk.size() << ")";
+    }
     return chunk;
 }
 

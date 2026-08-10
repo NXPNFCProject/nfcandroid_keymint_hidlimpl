@@ -34,8 +34,9 @@
  ******************************************************************************/
 #pragma once
 
-#include <ITransport.h>
 #include "CborConverter.h"
+#include <ITransport.h>
+#include <android-base/logging.h>
 
 #define APDU_CLS 0x80
 #define APDU_P2 0x00
@@ -140,8 +141,15 @@ class JavacardSecureElement {
 #endif
     inline uint16_t getApduStatus(std::vector<uint8_t>& inputData) {
         // Last two bytes are the status SW0SW1
-        uint8_t SW0 = inputData.at(inputData.size() - 2);
-        uint8_t SW1 = inputData.at(inputData.size() - 1);
+        uint8_t SW0 = 0;
+        uint8_t SW1 = 0;
+        if (inputData.size() >= 2) {
+          SW0 = inputData.at(inputData.size() - 2);
+          SW1 = inputData.at(inputData.size() - 1);
+        } else {
+          LOG(ERROR) << __func__ << ": inputData too small ("
+                     << inputData.size() << ")";
+        }
         return (SW0 << 8 | SW1);
     }
 

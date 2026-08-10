@@ -142,10 +142,12 @@ keymaster_error_t JavacardSecureElement::constructApduMessage(Instruction& ins,
         // bytes of Le all set to 00. Extended length 3 bytes, starts with 0x00
         apduOut.push_back(static_cast<uint8_t>(0x00));
         if (inputData.size() > 0) {
-            apduOut.push_back(static_cast<uint8_t>(inputData.size() >> 8));
-            apduOut.push_back(static_cast<uint8_t>(inputData.size() & 0xFF));
-            // Data
-            apduOut.insert(apduOut.end(), inputData.begin(), inputData.end());
+          apduOut.push_back(
+              static_cast<uint8_t>((inputData.size() >> 8) & kShift8Mask));
+          apduOut.push_back(
+              static_cast<uint8_t>(inputData.size() & kShift8Mask));
+          // Data
+          apduOut.insert(apduOut.end(), inputData.begin(), inputData.end());
         }
         // Expected length of output.
         // Accepting complete length of output every time.
@@ -158,78 +160,76 @@ keymaster_error_t JavacardSecureElement::constructApduMessage(Instruction& ins,
     return (KM_ERROR_OK);  // success
 }
 
-keymaster_error_t JavacardSecureElement::sendData(const std::shared_ptr<ITransport>& transport,
-                                                  Instruction ins,
-                                                  const std::vector<uint8_t>& inData,
-                                                  std::vector<uint8_t>& response) {
-    keymaster_error_t ret = KM_ERROR_UNKNOWN_ERROR;
-    std::vector<uint8_t> apdu;
+keymaster_error_t JavacardSecureElement::sendData(
+    const std::shared_ptr<ITransport> &transport, Instruction ins,
+    const std::vector<uint8_t> &inData, std::vector<uint8_t> &response) {
+  std::vector<uint8_t> apdu;
 
-    ret = constructApduMessage(ins, inData, apdu);
+  keymaster_error_t ret = constructApduMessage(ins, inData, apdu);
 
-    if (ret != KM_ERROR_OK) {
-        return ret;
+  if (ret != KM_ERROR_OK) {
+    return ret;
+  }
+
+  if (!transport->sendData(apdu, response) && (response.size() < 2)) {
+    LOG(ERROR) << "Error in sending C-APDU";
+    return (KM_ERROR_SECURE_HW_COMMUNICATION_FAILED);
+  }
+
+  uint16_t status = getApduStatus(response);
+  const bool isSelectFailure =
+      (status == STATUS_HAL_SELECT_FAILED || status == SW_FILE_NOT_FOUND);
+  if (isSelectFailure) {
+    // Try with alternate AID.
+    std::vector<const std::vector<uint8_t> *> aidOptions = {
+        &kStrongBoxAppletFullAid, &kStrongBoxAppletAID};
+    bool success = false;
+
+    for (const auto *aid : aidOptions) {
+      LOG(INFO) << "Attempting selection with AID: "
+                << (aid == &kStrongBoxAppletFullAid ? "Full" : "Partial");
+
+      transport->setAppletAid(*aid);
+      response.clear();
+
+      if (!transport->sendData(apdu, response)) {
+        LOG(WARNING) << "Transport sendData failed for this AID.";
+        continue;
+      }
+
+      if (response.size() < 2) {
+        LOG(WARNING)
+            << "Response too short to contain status word; continuing.";
+        continue;
+      }
+      status = getApduStatus(response);
+      if (status == APDU_RESP_STATUS_OK) {
+        success = true;
+        break;
+      }
+      LOG(WARNING) << "SELECT returned SW=0x" << std::hex << status
+                   << " for this AID; trying next.";
     }
 
-    if (!transport->sendData(apdu, response) && (response.size() < 2)) {
-        LOG(ERROR) << "Error in sending C-APDU";
-        return (KM_ERROR_SECURE_HW_COMMUNICATION_FAILED);
+    if (!success) {
+      LOG(ERROR) << "All AID selection attempts failed.";
+      if (response.size() < 2) {
+        return KM_ERROR_SECURE_HW_COMMUNICATION_FAILED;
+      }
     }
+  }
 
-    const uint16_t status = getApduStatus(response);
-    const bool isSelectFailure =
-        (status == STATUS_HAL_SELECT_FAILED || status == SW_FILE_NOT_FOUND);
-    if (isSelectFailure) {
-        // Try with alternate AID.
-        std::vector<const std::vector<uint8_t>*> aidOptions = {&kStrongBoxAppletFullAid,
-                                                               &kStrongBoxAppletAID};
-        bool success = false;
-        uint16_t lastStatus = status;
-
-        for (const auto* aid : aidOptions) {
-            LOG(INFO) << "Attempting selection with AID: "
-                      << (aid == &kStrongBoxAppletFullAid ? "Full" : "Partial");
-
-            transport->setAppletAid(*aid);
-            response.clear();
-
-            if (!transport->sendData(apdu, response)) {
-                LOG(WARNING) << "Transport sendData failed for this AID.";
-                continue;
-            }
-
-            if (response.size() < 2) {
-                LOG(WARNING) << "Response too short to contain status word; continuing.";
-                continue;
-            }
-            lastStatus = getApduStatus(response);
-            if (lastStatus == APDU_RESP_STATUS_OK) {
-                success = true;
-                break;
-            }
-            LOG(WARNING) << "SELECT returned SW=0x" << std::hex << lastStatus
-                         << " for this AID; trying next.";
-        }
-
-        if (!success) {
-            LOG(ERROR) << "All AID selection attempts failed.";
-            if (response.size() < 2) {
-                return KM_ERROR_SECURE_HW_COMMUNICATION_FAILED;
-            }
-        }
-    }
-
-    // Response size should be greater than 2. Cbor output data followed by two
-    // bytes of APDU status.
-    if (getApduStatus(response) != APDU_RESP_STATUS_OK) {
-        LOG(ERROR) << "ERROR Response apdu status = " << std::uppercase << std::hex
-                   << getApduStatus(response);
-        return (KM_ERROR_UNKNOWN_ERROR);
-    }
-    // remove the status bytes
-    response.pop_back();
-    response.pop_back();
-    return (KM_ERROR_OK);  // success
+  // Response size should be greater than 2. Cbor output data followed by two
+  // bytes of APDU status.
+  if (getApduStatus(response) != APDU_RESP_STATUS_OK) {
+    LOG(ERROR) << "ERROR Response apdu status = " << std::uppercase << std::hex
+               << getApduStatus(response);
+    return (KM_ERROR_UNKNOWN_ERROR);
+  }
+  // remove the status bytes
+  response.pop_back();
+  response.pop_back();
+  return (KM_ERROR_OK); // success
 }
 
 keymaster_error_t JavacardSecureElement::sendData(Instruction ins,

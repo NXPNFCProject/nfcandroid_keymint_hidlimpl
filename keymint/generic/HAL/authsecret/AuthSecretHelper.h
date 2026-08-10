@@ -43,7 +43,7 @@
 
 using android::base::StringPrintf;
 
-enum class Instruction {
+enum class Instruction : uint8_t {
   INS_VERIFY_PIN = 0x20,
   INS_CLEAR_APPROVED_STATUS = 0x30,
 };

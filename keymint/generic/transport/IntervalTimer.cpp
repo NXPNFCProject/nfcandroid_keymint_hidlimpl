@@ -87,7 +87,10 @@ IntervalTimer::~IntervalTimer() { kill(); }
 void IntervalTimer::kill() {
   if (mTimerId == 0) return;
 
-  timer_delete(mTimerId);
+  if (timer_delete(mTimerId) == -1) {
+    LOG(ERROR) << "failed to delete timer: errno= " << errno << " ("
+               << std::strerror(errno) << ")";
+  }
   mTimerId = 0;
   mCb = NULL;
 }

@@ -53,9 +53,9 @@ using ::aidl::android::hardware::security::keymint::km_utils::kmParam2Aidl;
 using ::aidl::android::hardware::security::keymint::km_utils::legacy_enum_conversion;
 using ::aidl::android::hardware::security::keymint::km_utils::typeFromTag;
 
-constexpr int SB_ENFORCED = 0;
-constexpr int TEE_ENFORCED = 1;
-constexpr int SW_ENFORCED = 2;
+constexpr uint32_t SB_ENFORCED = 0;
+constexpr uint32_t TEE_ENFORCED = 1;
+constexpr uint32_t SW_ENFORCED = 2;
 
 std::unordered_set<keymaster_tag_t> validTags = {
     KM_TAG_PURPOSE,
@@ -180,8 +180,8 @@ std::optional<unique_ptr<Item>> getItemAtPos(const unique_ptr<Item>& item, const
         return std::nullopt;
     }
     arr = const_cast<Array*>(item.get()->asArray());
-    if (arr->size() < (pos + 1)) {
-        return std::nullopt;
+    if (arr == nullptr || arr->size() < (pos + 1)) {
+      return std::nullopt;
     }
     return std::move((*arr)[pos]);
 }
@@ -249,7 +249,8 @@ bool CborConverter::addKeyparameters(Array& array, const vector<KeyParameter>& k
         case KM_ENUM_REP: {
             auto paramEnumRep = aidlEnumParam2Uint32(param);
             if (paramEnumRep.has_value()) {
-                enum_repetition[static_cast<uint32_t>(tag)].push_back(*paramEnumRep);
+              enum_repetition[static_cast<uint32_t>(tag)].push_back(
+                  static_cast<uint8_t>(*paramEnumRep & kShift8Mask));
             }
             break;
         }
@@ -359,7 +360,8 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         if (!(optValue = getUint64(pair.second))) {
             return std::nullopt;
         }
-        keyParam.enumerated = static_cast<uint32_t>(optValue.value());
+        keyParam.enumerated =
+            static_cast<uint32_t>(optValue.value() & kShift32Mask);
         keyParams.push_back(kmParam2Aidl(keyParam));
         return keyParams;
     }
@@ -369,7 +371,8 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         if (!(optValue = getUint64(pair.second))) {
             return std::nullopt;
         }
-        keyParam.integer = static_cast<uint32_t>(optValue.value());
+        keyParam.integer =
+            static_cast<uint32_t>(optValue.value() & kShift32Mask);
         keyParams.push_back(kmParam2Aidl(keyParam));
         return keyParams;
     }
@@ -389,7 +392,8 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         if (array == nullptr) return std::nullopt;
         for (auto optParamValue : *array | std::views::transform(getUint64)) {
             if (!optParamValue) return std::nullopt;
-            uint32_t value = optParamValue.value();
+            uint32_t value =
+                static_cast<uint32_t>(optParamValue.value() & kShift32Mask);
             keyParams.push_back(kmParam2Aidl({.tag = key, .integer = value}));
         }
         return keyParams;
@@ -452,6 +456,10 @@ CborConverter::getCertificateChain(const std::unique_ptr<Item>& item, const uint
     if (!arrayItem || (MajorType::ARRAY != getType(arrayItem.value()))) return std::nullopt;
 
     const Array* arr = arrayItem.value().get()->asArray();
+    if (arr == nullptr) {
+      LOG(ERROR) << "getCertificateChain: asArray() returned null";
+      return std::nullopt;
+    }
     for (size_t i = 0; i < arr->size(); i++) {
         Certificate cert;
         auto optTemp = getByteArrayVec(arrayItem.value(), i);
@@ -488,6 +496,10 @@ std::optional<std::vector<uint8_t>> CborConverter::getByteArrayVec(const unique_
         return std::nullopt;
     }
     const Bstr* bstr = strItem.value().get()->asBstr();
+    if (bstr == nullptr) {
+      LOG(ERROR) << "getByteArrayVec: asBstr() returned null";
+      return std::nullopt;
+    }
     return bstr->value();
 }
 
@@ -566,7 +578,12 @@ std::optional<Array> CborConverter::getArrayItem(const std::unique_ptr<Item>& it
     if (!arrayItem || (MajorType::ARRAY != getType(arrayItem.value()))) {
         return std::nullopt;
     }
-    array = std::move(*(arrayItem.value().get()->asArray()));
+    Array *arrayPtr = arrayItem.value().get()->asArray();
+    if (arrayPtr == nullptr) {
+      LOG(ERROR) << "getArrayItem: asArray() returned null";
+      return std::nullopt;
+    }
+    array = std::move(*arrayPtr);
     return array;
 }
 
@@ -577,7 +594,12 @@ std::optional<Map> CborConverter::getMapItem(const std::unique_ptr<Item>& item,
     if (!mapItem || (MajorType::MAP != getType(mapItem.value()))) {
         return std::nullopt;
     }
-    map = std::move(*(mapItem.value().get()->asMap()));
+    Map *mapPtr = mapItem.value().get()->asMap();
+    if (mapPtr == nullptr) {
+      LOG(ERROR) << "getMapItem: mapPtr is null";
+      return std::nullopt;
+    }
+    map = std::move(*mapPtr);
     return map;
 }
 
@@ -587,6 +609,10 @@ std::optional<vector<KeyParameter>> CborConverter::getKeyParameters(const unique
     auto mapItem = getItemAtPos(item, pos);
     if (!mapItem || (MajorType::MAP != getType(mapItem.value()))) return std::nullopt;
     const Map* map = mapItem.value().get()->asMap();
+    if (map == nullptr) {
+      LOG(ERROR) << "getKeyParameters : map is null!!!";
+      return std::nullopt;
+    }
     size_t mapSize = map->size();
     for (size_t i = 0; i < mapSize; i++) {
         auto optKeyParams = getKeyParameter((*map)[i]);
@@ -617,6 +643,10 @@ std::optional<uint64_t> CborConverter::getUint64(const unique_ptr<Item>& item) {
         return std::nullopt;
     }
     const Uint* uintVal = item.get()->asUint();
+    if (uintVal == nullptr) {
+      LOG(ERROR) << "getUint64 : uintVal is null!!!";
+      return std::nullopt;
+    }
     return uintVal->unsignedValue();
 }
 

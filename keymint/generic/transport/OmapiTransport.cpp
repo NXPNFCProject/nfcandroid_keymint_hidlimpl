@@ -47,7 +47,6 @@
 #include <unistd.h>
 #include <vector>
 
-#include <android-base/logging.h>
 #include <android-base/stringprintf.h>
 #include <hardware_legacy/power.h>
 

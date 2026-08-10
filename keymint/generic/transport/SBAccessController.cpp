@@ -60,23 +60,30 @@ void SBAccessController::startTimer(bool isStart, IntervalTimer &t,
                                     void (*timerFunc)(union sigval)) {
     t.kill();
     if (isStart) {
-        t.set(timeout, this, timerFunc);
+      if (!t.set(timeout, this, timerFunc)) {
+        LOG(ERROR) << "SBAccessController::startTimer: failed to arm timer";
+      }
     }
 }
 
 void SBAccessController::parseResponse(std::vector<uint8_t>& responseApdu) {
     // check if StrongBox Applet update is underway
-    if ((responseApdu[responseApdu.size() - UPGRADE_OFFSET_SW] & UPGRADE_MASK_BIT) ==
-        UPGRADE_MASK_VAL) {
+    if (responseApdu.size() >= UPGRADE_OFFSET_SW) {
+      if ((responseApdu[responseApdu.size() - UPGRADE_OFFSET_SW] &
+           UPGRADE_MASK_BIT) == UPGRADE_MASK_VAL) {
         mIsUpdateInProgress = true;
         LOG(INFO) << "StrongBox Applet update is in progress";
-        g_AccessAllowed = false;  // No access or Limited access
+        g_AccessAllowed = false; // No access or Limited access
         startTimer(true, mTimer, SB_ACCESS_BLOCK_TIMER, AccessTimerFunc);
-    } else {
+      } else {
         mIsUpdateInProgress = false;
-        g_AccessAllowed = true;  // Full access
+        g_AccessAllowed = true; // Full access
         // disarm the timer if any
         startTimer(false, mTimer, std::chrono::milliseconds{0}, nullptr);
+      }
+    } else {
+      LOG(ERROR) << "parseResponse: responseApdu too small ("
+                 << responseApdu.size() << ")";
     }
 }
 std::chrono::milliseconds SBAccessController::getSessionTimeout() {
