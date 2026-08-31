@@ -126,7 +126,9 @@ ScopedAStatus JavacardKeyMintOperation::finish(const optional<vector<uint8_t>>& 
         }
         appendBufferedData(view);
     }
-    vector<uint8_t> remaining = popNextChunk(view, view.length);
+    vector<uint8_t> remaining = popNextChunk(
+        view,
+        static_cast<uint32_t>(view.length & ::keymint::javacard::kMask32Bits));
     return km_utils::kmError2ScopedAStatus(
         sendFinish(remaining, sign, aToken, tToken, confToken, *output));
 }
@@ -142,19 +144,22 @@ ScopedAStatus JavacardKeyMintOperation::abort() {
 
 void JavacardKeyMintOperation::blockAlign(DataView& view, uint16_t blockSize) {
     appendBufferedData(view);
-    uint64_t offset = getDataViewOffset(view, blockSize);
+    uint32_t offset = getDataViewOffset(view, blockSize);
     if (view.buffer.empty() && !view.data.empty()) {
         buffer_.insert(buffer_.end(), view.data.begin() + offset, view.data.end());
     } else if (view.data.empty() && !view.buffer.empty()) {
         buffer_.insert(buffer_.end(), view.buffer.begin() + offset, view.buffer.end());
     } else {
-        if (offset < view.buffer.size()) {
-            buffer_.insert(buffer_.end(), view.buffer.begin() + offset, view.buffer.end());
-            buffer_.insert(buffer_.end(), view.data.begin(), view.data.end());
-        } else {
-            offset = offset - view.buffer.size();
-            buffer_.insert(buffer_.end(), view.data.begin() + offset, view.data.end());
-        }
+      size_t bufferLen = view.buffer.size();
+      if (offset >= bufferLen) {
+        offset = offset - static_cast<uint32_t>(bufferLen);
+        buffer_.insert(buffer_.end(), view.data.begin() + offset,
+                       view.data.end());
+      } else {
+        buffer_.insert(buffer_.end(), view.buffer.begin() + offset,
+                       view.buffer.end());
+        buffer_.insert(buffer_.end(), view.data.begin(), view.data.end());
+      }
     }
     // adjust the view length by removing the buffered data size from it.
     if (view.length >= buffer_.size()) {
@@ -190,7 +195,7 @@ uint16_t JavacardKeyMintOperation::getDataViewOffset(const DataView& view, uint1
   default:
     break;
   }
-  return static_cast<uint16_t>(offset & ::keymint::javacard::kShift16Mask);
+  return static_cast<uint16_t>(offset & ::keymint::javacard::kMask16Bits);
 }
 
 keymaster_error_t JavacardKeyMintOperation::bufferData(DataView& view) {
@@ -251,21 +256,33 @@ keymaster_error_t JavacardKeyMintOperation::updateInChunks(DataView& view,
 }
 
 vector<uint8_t> JavacardKeyMintOperation::popNextChunk(DataView& view, uint32_t chunkSize) {
-  uint64_t start = view.start;
-  uint64_t end = start + ((view.length < chunkSize) ? view.length : chunkSize);
+  uint32_t start = view.start;
+  uint32_t end = start;
+  if (view.length < chunkSize) {
+    end += view.length;
+  } else {
+    end += chunkSize;
+  }
   vector<uint8_t> chunk;
-  if (start < view.buffer.size()) {
-    if (end < view.buffer.size()) {
-      chunk.assign(view.buffer.begin() + start, view.buffer.begin() + end);
-    } else {
-      end = end - view.buffer.size();
+  size_t bufferLen = view.buffer.size();
+  if (start < bufferLen) {
+    start = start - static_cast<uint32_t>(bufferLen);
+    if (end > bufferLen) {
+      end = end - static_cast<uint32_t>(bufferLen);
       chunk.assign(view.buffer.begin() + start, view.buffer.end());
       chunk.insert(chunk.end(), view.data.begin(), view.data.begin() + end);
+    } else {
+
+      chunk.assign(view.buffer.begin() + start, view.buffer.begin() + end);
     }
   } else {
-    start = start - view.buffer.size();
-    end = end - view.buffer.size();
-    chunk.assign(view.data.begin() + start, view.data.begin() + end);
+    if (end > bufferLen) {
+      end = end - static_cast<uint32_t>(bufferLen);
+      chunk.assign(view.buffer.begin() + start, view.buffer.end());
+      chunk.insert(chunk.end(), view.data.begin(), view.data.begin() + end);
+    } else {
+      chunk.assign(view.buffer.begin() + start, view.buffer.begin() + end);
+    }
   }
     view.start = view.start + chunk.size();
     if (view.length >= chunk.size()) {

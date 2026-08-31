@@ -43,6 +43,7 @@
 #include <keymaster/wrapped_key.h>
 
 #include "JavacardSharedSecret.h"
+#include <utility>
 
 namespace keymint::javacard {
 using aidl::android::hardware::security::keymint::BufferingMode;
@@ -105,7 +106,10 @@ ScopedAStatus JavacardKeyMintDevice::getHardwareInfo(KeyMintHardwareInfo* info) 
     info->keyMintAuthorName = std::move(optKeyMintAuthorName.value());
     info->timestampTokenRequired = (optTsRequired.value() == 1);
     info->securityLevel = static_cast<SecurityLevel>(std::move(optSecLevel.value()));
-    info->versionNumber = static_cast<int32_t>(std::move(optVersion.value()));
+    unsigned long optVersionVal = optVersion.value();
+    if (std::in_range<int32_t>(optVersionVal)) {
+      info->versionNumber = static_cast<int32_t>(optVersionVal);
+    }
     return ScopedAStatus::ok();
 }
 
@@ -281,8 +285,16 @@ JavacardKeyMintDevice::sendFinishImportWrappedKeyCmd(
     request.add(std::vector<uint8_t>(tag));
     request.add(std::vector<uint8_t>(iv));
     request.add(std::vector<uint8_t>(wrappedKeyDescription));
-    request.add(Uint(passwordSid));
-    request.add(Uint(biometricSid));
+    if (passwordSid > 0) {
+      request.add(Uint(passwordSid));
+    } else {
+      request.add(0);
+    }
+    if (biometricSid > 0) {
+      request.add(Uint(biometricSid));
+    } else {
+      request.add(0);
+    }
     return card_->sendRequest(Instruction::INS_FINISH_IMPORT_WRAPPED_KEY_CMD, request);
 }
 
@@ -367,8 +379,11 @@ ScopedAStatus JavacardKeyMintDevice::begin(KeyPurpose purpose, const std::vector
         LOG(ERROR) << "Error in decoding the response in begin.";
         return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
     }
+    unsigned long optOpHandleVal = optOpHandle.value();
     result->params = std::move(keyParams.value());
-    result->challenge = optOpHandle.value();
+    if (std::in_range<long>(optOpHandleVal)) {
+      result->challenge = optOpHandleVal;
+    }
     result->operation = ndk::SharedRefBase::make<JavacardKeyMintOperation>(
         static_cast<keymaster_operation_handle_t>(optOpHandle.value()),
         static_cast<BufferingMode>(optBufMode.value()), optMacLength.value(), card_);

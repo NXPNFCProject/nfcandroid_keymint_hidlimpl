@@ -130,9 +130,17 @@ namespace {
 
 template <KeyParameterValue::Tag aidl_tag>
 std::optional<uint32_t> aidlEnumVal2Uint32(const KeyParameterValue& value) {
-    return (value.getTag() == aidl_tag)
-               ? std::optional(static_cast<uint32_t>(value.get<aidl_tag>()))
-               : std::nullopt;
+  if (value.getTag() != aidl_tag) {
+    return std::nullopt;
+  }
+
+  const auto enumVal = value.get<aidl_tag>();
+  const std::underlying_type_t<decltype(enumVal)> raw =
+      static_cast<std::underlying_type_t<decltype(enumVal)>>(enumVal);
+  if (raw < 0) {
+    return std::nullopt;
+  }
+  return std::optional<uint32_t>(static_cast<uint32_t>(raw));
 }
 
 std::optional<uint32_t> aidlEnumParam2Uint32(const KeyParameter& param) {
@@ -193,9 +201,8 @@ std::optional<keymaster_error_t> getErrorCode(const std::unique_ptr<cppbor::Item
         return std::nullopt;
     }
     uint64_t errorValue = optErrorVal.value();
-
-    if (errorValue > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
-        return std::nullopt;
+    if (!std::in_range<int64_t>(errorValue)) {
+      return std::nullopt;
     }
     return static_cast<keymaster_error_t>(-static_cast<int64_t>(errorValue));
 }
@@ -226,60 +233,86 @@ bool CborConverter::addKeyparameters(Array& array, const vector<KeyParameter>& k
             // Ignore unknown tags
             continue;
         }
+
+        const auto tagRaw =
+            static_cast<std::underlying_type_t<decltype(tag)>>(tag);
+        if (tagRaw < 0) {
+          continue;
+        }
+        const uint32_t tagKey = static_cast<uint32_t>(tagRaw);
         switch (typeFromTag(tag)) {
         case KM_ENUM: {
             auto paramEnum = aidlEnumParam2Uint32(param);
             if (paramEnum.has_value()) {
-                map.add(static_cast<uint32_t>(tag), *paramEnum);
+              map.add(tagKey, *paramEnum);
             }
             break;
         }
         case KM_UINT:
             if (param.value.getTag() == KeyParameterValue::integer) {
-                uint32_t intVal = param.value.get<KeyParameterValue::integer>();
-                map.add(static_cast<uint32_t>(tag), intVal);
+              const auto intValue =
+                  param.value.get<KeyParameterValue::integer>();
+              const uint32_t intVal =
+                  (intValue < 0) ? 0U : static_cast<uint32_t>(intValue);
+
+              map.add(tagKey, intVal);
             }
             break;
         case KM_UINT_REP:
             if (param.value.getTag() == KeyParameterValue::integer) {
-                uint32_t intVal = param.value.get<KeyParameterValue::integer>();
-                uint_repetition[static_cast<uint32_t>(tag)].add(intVal);
+              const auto value = param.value.get<KeyParameterValue::integer>();
+              const uint32_t intVal =
+                  (value < 0) ? 0U : static_cast<uint32_t>(value);
+
+              uint_repetition[tagKey].add(intVal);
             }
             break;
         case KM_ENUM_REP: {
             auto paramEnumRep = aidlEnumParam2Uint32(param);
             if (paramEnumRep.has_value()) {
-              enum_repetition[static_cast<uint32_t>(tag)].push_back(
-                  static_cast<uint8_t>(*paramEnumRep & kShift8Mask));
+              enum_repetition[tagKey].push_back(
+                  static_cast<uint8_t>(*paramEnumRep & kMask8Bits));
             }
             break;
         }
         case KM_ULONG:
             if (param.value.getTag() == KeyParameterValue::longInteger) {
-                uint64_t longVal = param.value.get<KeyParameterValue::longInteger>();
-                map.add(static_cast<uint32_t>(tag), longVal);
+              const auto longVal =
+                  param.value.get<KeyParameterValue::longInteger>();
+              const uint64_t safeLongVal =
+                  (longVal < 0) ? 0U : static_cast<uint64_t>(longVal);
+
+              uint_repetition[tagKey].add(safeLongVal);
             }
             break;
         case KM_ULONG_REP:
             if (param.value.getTag() == KeyParameterValue::longInteger) {
-                uint64_t longVal = param.value.get<KeyParameterValue::longInteger>();
-                uint_repetition[static_cast<uint32_t>(tag)].add(longVal);
+              const auto longVal =
+                  param.value.get<KeyParameterValue::longInteger>();
+              const uint64_t safeLongVal =
+                  (longVal < 0) ? 0U : static_cast<uint64_t>(longVal);
+
+              uint_repetition[tagKey].add(safeLongVal);
             }
             break;
         case KM_DATE:
             if (param.value.getTag() == KeyParameterValue::dateTime) {
-                uint64_t dateVal = param.value.get<KeyParameterValue::dateTime>();
-                map.add(static_cast<uint32_t>(tag), dateVal);
+              const auto dateTime =
+                  param.value.get<KeyParameterValue::dateTime>();
+              const uint64_t dateVal =
+                  (dateTime < 0) ? 0U : static_cast<uint64_t>(dateTime);
+
+              map.add(tagKey, dateVal);
             }
             break;
         case KM_BOOL:
-            map.add(static_cast<uint32_t>(tag), 1 /* true */);
-            break;
+          map.add(tagKey, 1 /* true */);
+          break;
         case KM_BIGNUM:
         case KM_BYTES:
             if (param.value.getTag() == KeyParameterValue::blob) {
                 const auto& value = param.value.get<KeyParameterValue::blob>();
-                map.add(static_cast<uint32_t>(tag), value);
+                map.add(tagKey, value);
             }
             break;
         case KM_INVALID:
@@ -361,7 +394,7 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
             return std::nullopt;
         }
         keyParam.enumerated =
-            static_cast<uint32_t>(optValue.value() & kShift32Mask);
+            static_cast<uint32_t>(optValue.value() & kMask32Bits);
         keyParams.push_back(kmParam2Aidl(keyParam));
         return keyParams;
     }
@@ -372,7 +405,7 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
             return std::nullopt;
         }
         keyParam.integer =
-            static_cast<uint32_t>(optValue.value() & kShift32Mask);
+            static_cast<uint32_t>(optValue.value() & kMask32Bits);
         keyParams.push_back(kmParam2Aidl(keyParam));
         return keyParams;
     }
@@ -393,7 +426,7 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         for (auto optParamValue : *array | std::views::transform(getUint64)) {
             if (!optParamValue) return std::nullopt;
             uint32_t value =
-                static_cast<uint32_t>(optParamValue.value() & kShift32Mask);
+                static_cast<uint32_t>(optParamValue.value() & kMask32Bits);
             keyParams.push_back(kmParam2Aidl({.tag = key, .integer = value}));
         }
         return keyParams;
@@ -536,8 +569,14 @@ bool CborConverter::addSharedSecretParameters(Array& array,
 
 bool CborConverter::addTimeStampToken(Array& array, const TimeStampToken& token) {
     Array vToken;
-    vToken.add(static_cast<uint64_t>(token.challenge));
-    vToken.add(static_cast<uint64_t>(token.timestamp.milliSeconds));
+    const auto challenge = (token.challenge < 0) ? 0U : token.challenge;
+
+    const auto timestamp =
+        (token.timestamp.milliSeconds < 0) ? 0U : token.timestamp.milliSeconds;
+
+    vToken.add(static_cast<uint64_t>(challenge));
+    vToken.add(static_cast<uint64_t>(timestamp));
+
     vToken.add((std::vector<uint8_t>(token.mac)));
     array.add(std::move(vToken));
     return true;
@@ -545,11 +584,29 @@ bool CborConverter::addTimeStampToken(Array& array, const TimeStampToken& token)
 
 bool CborConverter::addHardwareAuthToken(Array& array, const HardwareAuthToken& authToken) {
     Array hwAuthToken;
-    hwAuthToken.add(static_cast<uint64_t>(authToken.challenge));
-    hwAuthToken.add(static_cast<uint64_t>(authToken.userId));
-    hwAuthToken.add(static_cast<uint64_t>(authToken.authenticatorId));
+    long challenge = authToken.challenge;
+    long userId = authToken.userId;
+    long authenticatorId = authToken.authenticatorId;
+    if (challenge > 0) {
+      hwAuthToken.add(static_cast<uint64_t>(challenge));
+    } else {
+      hwAuthToken.add(0);
+    }
+    if (userId > 0) {
+      hwAuthToken.add(static_cast<uint64_t>(userId));
+    } else {
+      hwAuthToken.add(0);
+    }
+    if (authenticatorId > 0) {
+      hwAuthToken.add(static_cast<uint64_t>(authenticatorId));
+    } else {
+      hwAuthToken.add(0);
+    }
     hwAuthToken.add(static_cast<uint64_t>(authToken.authenticatorType));
-    hwAuthToken.add(static_cast<uint64_t>(authToken.timestamp.milliSeconds));
+    hwAuthToken.add(
+        static_cast<uint64_t>(authToken.timestamp.milliSeconds < 0
+                                  ? 0U
+                                  : authToken.timestamp.milliSeconds));
     hwAuthToken.add((std::vector<uint8_t>(authToken.mac)));
     array.add(std::move(hwAuthToken));
     return true;
@@ -559,15 +616,24 @@ std::optional<TimeStampToken> CborConverter::getTimeStampToken(const unique_ptr<
                                                                const uint32_t pos) {
     TimeStampToken token;
     // {challenge, timestamp, Mac}
+    if (pos > (std::numeric_limits<uint32_t>::max() - 2U)) {
+      return std::nullopt;
+    }
     auto optChallenge = getUint64AtPos(item, pos);
     auto optTimestampMillis = getUint64AtPos(item, pos + 1);
     auto optTemp = getByteArrayVec(item, pos + 2);
     if (!optChallenge || !optTimestampMillis || !optTemp) {
         return std::nullopt;
     }
+    unsigned long optChallengeVal = std::move(optChallenge.value());
+    unsigned long optTimestampMillisVal = std::move(optTimestampMillis.value());
     token.mac = std::move(optTemp.value());
-    token.challenge = static_cast<long>(std::move(optChallenge.value()));
-    token.timestamp.milliSeconds = static_cast<long>(std::move(optTimestampMillis.value()));
+    if ((!std::in_range<long>(optChallengeVal)) ||
+        (!std::in_range<long>(optTimestampMillisVal))) {
+      return std::nullopt;
+    }
+    token.challenge = static_cast<long>(optChallengeVal);
+    token.timestamp.milliSeconds = static_cast<long>(optTimestampMillisVal);
     return token;
 }
 

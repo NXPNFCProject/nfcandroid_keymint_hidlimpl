@@ -57,6 +57,7 @@ constexpr size_t kYearMatch = 1;
 constexpr size_t kMonthMatch = 2;
 constexpr size_t kDayMatch = 3;
 constexpr size_t kPatchlevelMatchCount = kDayMatch + 1;
+constexpr uint32_t kMask32Bits = 0xFFFFFFFFU;
 
 uint32_t match_to_uint32(const char* expression, const regmatch_t& match) {
     if (match.rm_so == -1) return 0;
@@ -100,7 +101,8 @@ uint32_t getOsVersion(const char* version_str) {
     uint32_t minor = match_to_uint32(version_str, matches[kMinorVersionMatch]);
     uint32_t subminor = match_to_uint32(version_str, matches[kSubminorVersionMatch]);
 
-    return (major * 100 + minor) * 100 + subminor;
+    return (uint32_t)((((uint64_t)major * 100 + minor) * 100 + subminor) &
+                      kMask32Bits);
 }
 
 enum class PatchlevelOutput { kYearMonthDay, kYearMonth };
