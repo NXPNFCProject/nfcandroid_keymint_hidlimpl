@@ -143,9 +143,9 @@ keymaster_error_t JavacardSecureElement::constructApduMessage(Instruction& ins,
         apduOut.push_back(static_cast<uint8_t>(0x00));
         if (inputData.size() > 0) {
           apduOut.push_back(
-              static_cast<uint8_t>((inputData.size() >> 8) & kMask8Bits));
+              static_cast<uint8_t>((inputData.size() >> 8) & kShift8Mask));
           apduOut.push_back(
-              static_cast<uint8_t>(inputData.size() & kMask8Bits));
+              static_cast<uint8_t>(inputData.size() & kShift8Mask));
           // Data
           apduOut.insert(apduOut.end(), inputData.begin(), inputData.end());
         }

@@ -148,7 +148,7 @@ bool AppletConnection::setAppletAid(const std::vector<uint8_t>& aid) {
     return true;
 }
 
-bool AppletConnection::selectApplet(std::vector<uint8_t> &resp, int8_t p2) {
+bool AppletConnection::selectApplet(std::vector<uint8_t>& resp, uint8_t p2) {
   bool stat = false;
   resp.clear();
   LogicalChannelResponse logical_channel_response;

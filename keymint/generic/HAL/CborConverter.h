@@ -71,9 +71,9 @@ using std::string;
 using std::unique_ptr;
 using std::vector;
 
-constexpr uint32_t kMask32Bits = 0xFFFFFFFFU;
-constexpr uint16_t kMask16Bits = 0xFFFFU;
-constexpr uint8_t kMask8Bits = 0xFFU;
+constexpr uint32_t kShift32Mask = 0xFFFFFFFFU;
+constexpr uint16_t kShift16Mask = 0xFFFFU;
+constexpr uint8_t kShift8Mask = 0xFFU;
 
 class CborConverter {
   public:
