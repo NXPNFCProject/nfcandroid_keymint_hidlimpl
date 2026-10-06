@@ -93,7 +93,8 @@ bool SocketTransport::sendData(const vector<uint8_t>& inData, vector<uint8_t>& o
     }
     // Prepend the input length to the inputData before sending.
     vector<uint8_t> inDataPrependedLength;
-    inDataPrependedLength.push_back(static_cast<uint8_t>(inData.size() >> 8));
+    inDataPrependedLength.push_back(
+        static_cast<uint8_t>((inData.size() >> 8) & 0xFF));
     inDataPrependedLength.push_back(static_cast<uint8_t>(inData.size() & 0xFF));
     inDataPrependedLength.insert(inDataPrependedLength.end(), inData.begin(), inData.end());
 

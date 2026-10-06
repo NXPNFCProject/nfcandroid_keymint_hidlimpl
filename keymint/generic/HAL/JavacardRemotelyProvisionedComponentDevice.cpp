@@ -37,6 +37,7 @@
 #include "JavacardRemotelyProvisionedComponentDevice.h"
 
 #include <aidl/android/hardware/security/keymint/MacedPublicKey.h>
+#include <utility>
 
 #include <KeyMintUtils.h>
 #include <android-base/logging.h>
@@ -103,7 +104,7 @@ uint32_t coseKeyEncodedSize(const std::vector<MacedPublicKey>& keysToSign) {
       return 0;
     size += payload->value().size();
   }
-  return static_cast<uint32_t>(size & ::keymint::javacard::kShift32Mask);
+  return static_cast<uint32_t>(size & ::keymint::javacard::kMask32Bits);
 }
 
 }  // namespace
@@ -126,10 +127,22 @@ ScopedAStatus JavacardRemotelyProvisionedComponentDevice::getHardwareInfo(RpcHar
     }
     card_->sendPendingEvents();
     info->rpcAuthorName = std::move(optRpcAuthorName.value());
-    info->versionNumber = static_cast<int32_t>(std::move(optVersionNumber.value()));
-    info->supportedEekCurve = static_cast<int32_t>(std::move(optSupportedEekCurve.value()));
+    uint64_t optVersionNumberVal = optVersionNumber.value();
+    uint64_t optSupportedEekCurveVal = optSupportedEekCurve.value();
+    uint64_t optMinSupportedKeysInCsrVal =
+        optMinSupportedKeysInCsr.value();
+    if (!std::in_range<int32_t>(optVersionNumberVal) ||
+        !std::in_range<int32_t>(optSupportedEekCurveVal) ||
+        !std::in_range<int32_t>(optMinSupportedKeysInCsrVal)) {
+      LOG(ERROR) << "getHardwareInfo: numeric field out of int32_t range.";
+      LOG(INFO) << "Returning defaultHwInfo in getHardwareInfo.";
+      return defaultHwInfo(info);
+    }
+    info->versionNumber = static_cast<int32_t>(optVersionNumberVal);
+    info->supportedEekCurve = static_cast<int32_t>(optSupportedEekCurveVal);
     info->uniqueId = std::move(optUniqueId.value());
-    info->supportedNumKeysInCsr = static_cast<int32_t>(std::move(optMinSupportedKeysInCsr.value()));
+    info->supportedNumKeysInCsr =
+        static_cast<int32_t>(optMinSupportedKeysInCsrVal);
     return ScopedAStatus::ok();
 }
 
@@ -181,7 +194,7 @@ ScopedAStatus JavacardRemotelyProvisionedComponentDevice::beginSendData(
         return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
     }
     *version = static_cast<uint32_t>(optVersion.value() &
-                                     ::keymint::javacard::kShift32Mask);
+                                     ::keymint::javacard::kMask32Bits);
     auto optCertType = cbor_.getTextStr(item, 3);
     if (!optCertType) {
         LOG(ERROR) << "Error in decoding cert type in beginSendData.";
@@ -227,9 +240,9 @@ ScopedAStatus JavacardRemotelyProvisionedComponentDevice::finishSendData(
     coseEncryptProtectedHeader = std::move(optCEncryptProtectedHeader.value());
     signature.insert(signature.end(), optSignature->begin(), optSignature->end());
     version = std::move(static_cast<uint32_t>(
-        optVersion.value() & ::keymint::javacard::kShift32Mask));
+        optVersion.value() & ::keymint::javacard::kMask32Bits));
     respFlag = std::move(static_cast<uint32_t>(
-        optRespFlag.value() & ::keymint::javacard::kShift32Mask));
+        optRespFlag.value() & ::keymint::javacard::kMask32Bits));
     return ScopedAStatus::ok();
 }
 

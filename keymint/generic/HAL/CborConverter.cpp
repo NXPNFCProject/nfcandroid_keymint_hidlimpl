@@ -194,8 +194,9 @@ std::optional<keymaster_error_t> getErrorCode(const std::unique_ptr<cppbor::Item
     }
     uint64_t errorValue = optErrorVal.value();
 
-    if (errorValue > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
-        return std::nullopt;
+    if (!std::in_range<int64_t>(errorValue)) {
+      LOG(ERROR) << "getErrorCode: errorValue is not in expected range!!";
+      return std::nullopt;
     }
     return static_cast<keymaster_error_t>(-static_cast<int64_t>(errorValue));
 }
@@ -250,7 +251,7 @@ bool CborConverter::addKeyparameters(Array& array, const vector<KeyParameter>& k
             auto paramEnumRep = aidlEnumParam2Uint32(param);
             if (paramEnumRep.has_value()) {
               enum_repetition[static_cast<uint32_t>(tag)].push_back(
-                  static_cast<uint8_t>(*paramEnumRep & kShift8Mask));
+                  static_cast<uint8_t>(*paramEnumRep & kMask8Bits));
             }
             break;
         }
@@ -361,7 +362,7 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
             return std::nullopt;
         }
         keyParam.enumerated =
-            static_cast<uint32_t>(optValue.value() & kShift32Mask);
+            static_cast<uint32_t>(optValue.value() & kMask32Bits);
         keyParams.push_back(kmParam2Aidl(keyParam));
         return keyParams;
     }
@@ -372,7 +373,7 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
             return std::nullopt;
         }
         keyParam.integer =
-            static_cast<uint32_t>(optValue.value() & kShift32Mask);
+            static_cast<uint32_t>(optValue.value() & kMask32Bits);
         keyParams.push_back(kmParam2Aidl(keyParam));
         return keyParams;
     }
@@ -393,7 +394,7 @@ std::optional<std::vector<KeyParameter>> CborConverter::getKeyParameter(
         for (auto optParamValue : *array | std::views::transform(getUint64)) {
             if (!optParamValue) return std::nullopt;
             uint32_t value =
-                static_cast<uint32_t>(optParamValue.value() & kShift32Mask);
+                static_cast<uint32_t>(optParamValue.value() & kMask32Bits);
             keyParams.push_back(kmParam2Aidl({.tag = key, .integer = value}));
         }
         return keyParams;
@@ -536,8 +537,14 @@ bool CborConverter::addSharedSecretParameters(Array& array,
 
 bool CborConverter::addTimeStampToken(Array& array, const TimeStampToken& token) {
     Array vToken;
-    vToken.add(static_cast<uint64_t>(token.challenge));
-    vToken.add(static_cast<uint64_t>(token.timestamp.milliSeconds));
+    const auto challenge = (token.challenge < 0) ? 0U : token.challenge;
+
+    const auto timestamp =
+        (token.timestamp.milliSeconds < 0) ? 0U : token.timestamp.milliSeconds;
+
+    vToken.add(static_cast<uint64_t>(challenge));
+    vToken.add(static_cast<uint64_t>(timestamp));
+
     vToken.add((std::vector<uint8_t>(token.mac)));
     array.add(std::move(vToken));
     return true;
@@ -545,11 +552,29 @@ bool CborConverter::addTimeStampToken(Array& array, const TimeStampToken& token)
 
 bool CborConverter::addHardwareAuthToken(Array& array, const HardwareAuthToken& authToken) {
     Array hwAuthToken;
-    hwAuthToken.add(static_cast<uint64_t>(authToken.challenge));
-    hwAuthToken.add(static_cast<uint64_t>(authToken.userId));
-    hwAuthToken.add(static_cast<uint64_t>(authToken.authenticatorId));
+    int64_t challenge = authToken.challenge;
+    int64_t userId = authToken.userId;
+    int64_t authenticatorId = authToken.authenticatorId;
+    if (challenge > 0) {
+      hwAuthToken.add(static_cast<uint64_t>(challenge));
+    } else {
+      hwAuthToken.add(0);
+    }
+    if (userId > 0) {
+      hwAuthToken.add(static_cast<uint64_t>(userId));
+    } else {
+      hwAuthToken.add(0);
+    }
+    if (authenticatorId > 0) {
+      hwAuthToken.add(static_cast<uint64_t>(authenticatorId));
+    } else {
+      hwAuthToken.add(0);
+    }
     hwAuthToken.add(static_cast<uint64_t>(authToken.authenticatorType));
-    hwAuthToken.add(static_cast<uint64_t>(authToken.timestamp.milliSeconds));
+    hwAuthToken.add(
+        static_cast<uint64_t>(authToken.timestamp.milliSeconds < 0
+                                  ? 0U
+                                  : authToken.timestamp.milliSeconds));
     hwAuthToken.add((std::vector<uint8_t>(authToken.mac)));
     array.add(std::move(hwAuthToken));
     return true;
@@ -559,15 +584,26 @@ std::optional<TimeStampToken> CborConverter::getTimeStampToken(const unique_ptr<
                                                                const uint32_t pos) {
     TimeStampToken token;
     // {challenge, timestamp, Mac}
+    if (pos > (std::numeric_limits<uint32_t>::max() - 2U)) {
+      LOG(ERROR) << "getTimeStampToken: invalid pos value!!";
+      return std::nullopt;
+    }
     auto optChallenge = getUint64AtPos(item, pos);
     auto optTimestampMillis = getUint64AtPos(item, pos + 1);
     auto optTemp = getByteArrayVec(item, pos + 2);
     if (!optChallenge || !optTimestampMillis || !optTemp) {
         return std::nullopt;
     }
+    uint64_t optChallengeVal = std::move(optChallenge.value());
+    uint64_t optTimestampMillisVal = std::move(optTimestampMillis.value());
     token.mac = std::move(optTemp.value());
-    token.challenge = static_cast<long>(std::move(optChallenge.value()));
-    token.timestamp.milliSeconds = static_cast<long>(std::move(optTimestampMillis.value()));
+    if ((!std::in_range<int64_t>(optChallengeVal)) ||
+        (!std::in_range<int64_t>(optTimestampMillisVal))) {
+      LOG(ERROR) << "getTimeStampToken: optChallengeVal/optTimestampMillisVal are not in expected range!!";
+      return std::nullopt;
+    }
+    token.challenge = static_cast<int64_t>(optChallengeVal);
+    token.timestamp.milliSeconds = static_cast<int64_t>(optTimestampMillisVal);
     return token;
 }
 
