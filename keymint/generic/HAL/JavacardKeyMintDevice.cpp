@@ -287,16 +287,8 @@ JavacardKeyMintDevice::sendFinishImportWrappedKeyCmd(
     request.add(std::vector<uint8_t>(tag));
     request.add(std::vector<uint8_t>(iv));
     request.add(std::vector<uint8_t>(wrappedKeyDescription));
-    if (passwordSid > 0) {
-      request.add(Uint(passwordSid));
-    } else {
-      request.add(0);
-    }
-    if (biometricSid > 0) {
-      request.add(Uint(biometricSid));
-    } else {
-      request.add(0);
-    }
+    request.add(Uint(passwordSid));
+    request.add(Uint(biometricSid));
     return card_->sendRequest(Instruction::INS_FINISH_IMPORT_WRAPPED_KEY_CMD, request);
 }
 
@@ -381,13 +373,8 @@ ScopedAStatus JavacardKeyMintDevice::begin(KeyPurpose purpose, const std::vector
         LOG(ERROR) << "Error in decoding the response in begin.";
         return km_utils::kmError2ScopedAStatus(KM_ERROR_UNKNOWN_ERROR);
     }
-    uint64_t optOpHandleVal = optOpHandle.value();
     result->params = std::move(keyParams.value());
-    if (std::in_range<int64_t>(optOpHandleVal)) {
-      result->challenge = optOpHandleVal;
-    } else {
-        LOG(ERROR) << "begin: optOpHandleVal is not in expected range!!";
-    }
+    result->challenge = optOpHandle.value();
     result->operation = ndk::SharedRefBase::make<JavacardKeyMintOperation>(
         static_cast<keymaster_operation_handle_t>(optOpHandle.value()),
         static_cast<BufferingMode>(optBufMode.value()), optMacLength.value(), card_);

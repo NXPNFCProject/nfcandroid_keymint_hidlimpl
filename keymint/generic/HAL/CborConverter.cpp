@@ -537,14 +537,8 @@ bool CborConverter::addSharedSecretParameters(Array& array,
 
 bool CborConverter::addTimeStampToken(Array& array, const TimeStampToken& token) {
     Array vToken;
-    const auto challenge = (token.challenge < 0) ? 0U : token.challenge;
-
-    const auto timestamp =
-        (token.timestamp.milliSeconds < 0) ? 0U : token.timestamp.milliSeconds;
-
-    vToken.add(static_cast<uint64_t>(challenge));
-    vToken.add(static_cast<uint64_t>(timestamp));
-
+    vToken.add(static_cast<uint64_t>(token.challenge));
+    vToken.add(static_cast<uint64_t>(token.timestamp.milliSeconds));
     vToken.add((std::vector<uint8_t>(token.mac)));
     array.add(std::move(vToken));
     return true;
@@ -552,29 +546,11 @@ bool CborConverter::addTimeStampToken(Array& array, const TimeStampToken& token)
 
 bool CborConverter::addHardwareAuthToken(Array& array, const HardwareAuthToken& authToken) {
     Array hwAuthToken;
-    int64_t challenge = authToken.challenge;
-    int64_t userId = authToken.userId;
-    int64_t authenticatorId = authToken.authenticatorId;
-    if (challenge > 0) {
-      hwAuthToken.add(static_cast<uint64_t>(challenge));
-    } else {
-      hwAuthToken.add(0);
-    }
-    if (userId > 0) {
-      hwAuthToken.add(static_cast<uint64_t>(userId));
-    } else {
-      hwAuthToken.add(0);
-    }
-    if (authenticatorId > 0) {
-      hwAuthToken.add(static_cast<uint64_t>(authenticatorId));
-    } else {
-      hwAuthToken.add(0);
-    }
+    hwAuthToken.add(static_cast<uint64_t>(authToken.challenge));
+    hwAuthToken.add(static_cast<uint64_t>(authToken.userId));
+    hwAuthToken.add(static_cast<uint64_t>(authToken.authenticatorId));
     hwAuthToken.add(static_cast<uint64_t>(authToken.authenticatorType));
-    hwAuthToken.add(
-        static_cast<uint64_t>(authToken.timestamp.milliSeconds < 0
-                                  ? 0U
-                                  : authToken.timestamp.milliSeconds));
+    hwAuthToken.add(static_cast<uint64_t>(authToken.timestamp.milliSeconds));
     hwAuthToken.add((std::vector<uint8_t>(authToken.mac)));
     array.add(std::move(hwAuthToken));
     return true;
@@ -594,16 +570,9 @@ std::optional<TimeStampToken> CborConverter::getTimeStampToken(const unique_ptr<
     if (!optChallenge || !optTimestampMillis || !optTemp) {
         return std::nullopt;
     }
-    uint64_t optChallengeVal = std::move(optChallenge.value());
-    uint64_t optTimestampMillisVal = std::move(optTimestampMillis.value());
     token.mac = std::move(optTemp.value());
-    if ((!std::in_range<int64_t>(optChallengeVal)) ||
-        (!std::in_range<int64_t>(optTimestampMillisVal))) {
-      LOG(ERROR) << "getTimeStampToken: optChallengeVal/optTimestampMillisVal are not in expected range!!";
-      return std::nullopt;
-    }
-    token.challenge = static_cast<int64_t>(optChallengeVal);
-    token.timestamp.milliSeconds = static_cast<int64_t>(optTimestampMillisVal);
+    token.challenge = static_cast<int64_t>(optChallenge.value());
+    token.timestamp.milliSeconds = static_cast<int64_t>(optTimestampMillis.value());
     return token;
 }
 
