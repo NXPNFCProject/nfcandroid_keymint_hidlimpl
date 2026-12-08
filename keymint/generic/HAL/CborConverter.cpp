@@ -477,6 +477,10 @@ std::optional<string> CborConverter::getTextStr(const unique_ptr<Item>& item, co
         return std::nullopt;
     }
     const Tstr* tstr = textStrItem.value().get()->asTstr();
+    if (tstr == nullptr) {
+        LOG(ERROR) << "getTextStr: asTstr() returned null";
+        return std::nullopt;
+    }
     return tstr->value();
 }
 
