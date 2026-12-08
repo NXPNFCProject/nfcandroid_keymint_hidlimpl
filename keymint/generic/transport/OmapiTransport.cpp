@@ -491,7 +491,8 @@ bool OmapiTransport::openChannelToApplet() {
                                         &channel);
       if (!res.isOk() || (channel == nullptr)) {
         LOG(INFO) << " retry openLogicalChannel after 2 secs";
-        usleep(2 * ONE_SEC);
+        const struct timespec sleep_time = {2, 0};
+        nanosleep(&sleep_time, NULL);
         continue;
       }
     }

@@ -84,7 +84,8 @@ void AuthSecret::clearAuthApprovedStatus() {
         LOG(ERROR) << StringPrintf("%s: failed", __func__);
       } else { break; }
     }
-    usleep(1 * ONE_SEC);
+    const struct timespec sleep_time = {1, 0};
+    nanosleep(&sleep_time, NULL);
   } while (++retry < MAX_RETRY_COUNT);
 
 
